@@ -198,19 +198,25 @@
           Cookie: "{{ _ctfd_admin_cookie }}"
           CSRF-Token: "{{ _ctfd_csrf }}"
       register: _ctfd_challenges
-      no_log: true
+
+    - name: "M4: Extract challenge count, categories, and IDs from response"
+      ansible.builtin.set_fact:
+        _ctfd_challenge_count: "{{ _ctfd_challenges.json.data | length }}"
+        _ctfd_categories: "{{ _ctfd_challenges.json.data | map(attribute='category') | list | unique }}"
+        _ctfd_challenge_ids: "{{ _ctfd_challenges.json.data | map(attribute='id') | list }}"
+        _ctfd_challenge_names: "{{ _ctfd_challenges.json.data | map(attribute='name') | list }}"
+        _ctfd_warm_up_names: >-
+          {{ _ctfd_challenges.json.data
+             | selectattr('category', 'equalto', 'Warm Up')
+             | map(attribute='name') | list }}
 
     - name: "M4: Assert challenge count matches aia_event_challenge_count"
       ansible.builtin.assert:
         that:
-          - _ctfd_challenges.json.data | length >= (aia_event_challenge_count | default('25') | int)
+          - _ctfd_challenge_count | int >= (aia_event_challenge_count | default('25') | int)
         fail_msg: >-
           Expected {{ aia_event_challenge_count | default(25) }} challenges,
-          found {{ _ctfd_challenges.json.data | length }}
-
-    - name: "M4: Collect challenge categories"
-      ansible.builtin.set_fact:
-        _ctfd_categories: "{{ _ctfd_challenges.json.data | map(attribute='category') | list | unique }}"
+          found {{ _ctfd_challenge_count }}
 
     - name: "M4: Assert all required categories are present"
       ansible.builtin.assert:
@@ -220,36 +226,31 @@
 
     - name: "M3: Assert Warm Up has 'Write your name in the sand' challenge"
       ansible.builtin.assert:
-        that: >-
-          _ctfd_challenges.json.data
-          | selectattr('category', 'equalto', 'Warm Up')
-          | selectattr('name', 'match', '(?i)write your name')
-          | list | length > 0
+        that: _ctfd_warm_up_names | select('match', '(?i)write your name') | list | length > 0
         fail_msg: "'Write your name in the sand' challenge is missing from the Warm Up category"
 
-    - name: "M4: Assert no challenge flag is a placeholder"
+    - name: "M4: Fetch flags for each challenge"
       ansible.builtin.uri:
-        url: "{{ ctfd_url }}/api/v1/challenges/{{ item.id }}/flags"
+        url: "{{ ctfd_url }}/api/v1/challenges/{{ item }}/flags"
         validate_certs: "{{ _vc }}"
         status_code: 200
         headers:
           Cookie: "{{ _ctfd_admin_cookie }}"
           CSRF-Token: "{{ _ctfd_csrf }}"
       register: _ctfd_flags_check
-      no_log: true
-      loop: "{{ _ctfd_challenges.json.data }}"
+      loop: "{{ _ctfd_challenge_ids }}"
       loop_control:
-        label: "{{ item.name }}"
+        label: "challenge {{ item }}"
 
     - name: "M4: Assert every flag has a non-empty non-placeholder value"
       ansible.builtin.assert:
         that:
           - item.json.data | length > 0
           - item.json.data | rejectattr('content', 'in', ['', 'CHANGEME', 'FLAG{changeme}']) | list | length == item.json.data | length
-        fail_msg: "Challenge flags contain placeholders or empty content"
+        fail_msg: "Challenge {{ item.item }} flags contain placeholders or empty content"
       loop: "{{ _ctfd_flags_check.results }}"
       loop_control:
-        label: "{{ item.item.name }}"
+        label: "challenge {{ item.item }}"
 
     # ════════════════════════════════════════════════════════════════════════
     # M3 — Play the Game: Gitea survival-kit repos and branches
