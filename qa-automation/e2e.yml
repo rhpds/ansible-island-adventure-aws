@@ -164,6 +164,12 @@
           - "'/login' not in _ctfd_admin_auth.location"
         fail_msg: "CTFd admin login failed"
 
+    - name: "M4: Resolve admin session cookie (302 redirect may not issue a new cookie)"
+      ansible.builtin.set_fact:
+        _ctfd_admin_cookie: >-
+          session={{ (_ctfd_admin_auth.cookies | default({})).session | default(_ctfd_admin_session) }}
+      no_log: true
+
     - name: "M4: Get CTFd CSRF token from settings page"
       ansible.builtin.uri:
         url: "{{ ctfd_url }}/settings"
@@ -171,7 +177,7 @@
         status_code: 200
         return_content: true
         headers:
-          Cookie: "session={{ _ctfd_admin_auth.cookies.session }}"
+          Cookie: "{{ _ctfd_admin_cookie }}"
       register: _ctfd_settings_page
       no_log: true
 
@@ -181,7 +187,6 @@
           {{ _ctfd_settings_page.content
              | regex_search("csrfNonce['\"\s:]+([a-fA-F0-9]+)", '\1')
              | first }}
-        _ctfd_admin_cookie: "session={{ _ctfd_admin_auth.cookies.session }}"
       no_log: true
 
     - name: "M4: Get all challenges (admin view)"
