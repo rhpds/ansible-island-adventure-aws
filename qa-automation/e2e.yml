@@ -12,7 +12,7 @@
   vars:
     _expected_categories:
       - "Warm Up"
-      - "Let's Get Started"
+      - "Let's get started"
       - "At the Beach"
       - "Treasure Hunt"
       - "Side Quest"
