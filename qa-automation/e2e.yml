@@ -166,6 +166,13 @@
           - "'/login' not in _ctfd_admin_auth.location"
         fail_msg: "CTFd admin login failed"
 
+    - name: "M4: Debug POST /login response cookies"
+      ansible.builtin.debug:
+        msg:
+          cookies_key: "{{ _ctfd_admin_auth.keys() | list }}"
+          cookies: "{{ _ctfd_admin_auth.cookies | default('NO_COOKIES_KEY') }}"
+          set_cookie: "{{ _ctfd_admin_auth.set_cookie | default('NO_SET_COOKIE_KEY') | truncate(300) }}"
+
     - name: "M4: Resolve admin session cookie (302 redirect may not issue a new cookie)"
       ansible.builtin.set_fact:
         _ctfd_admin_cookie: >-
