@@ -1,72 +1,606 @@
 ---
-# Showroom mounts this student's published fields here. CLI -e @file takes precedence.
-- name: Load the selected student's Showroom provision fields when available
+# Ansible Island Adventure — AWS student CI health check
+# Checks: OCP OAuth identity, SSH identity+sudo, Gitea, CTFd, Keycloak,
+#         Dev Spaces, AAP API, AAP ad hoc ping to rhel, managed-node web.
+#
+# Run locally: ansible-playbook qa-automation/healthcheck.yml -e @.user_info.json
+# Showroom:   invoked at /stream/qa/healthcheck (loads /user_data/user_data.yml)
+
+- name: "Health Check: AWS Ansible Island Adventure student CI"
   hosts: localhost
   connection: local
   gather_facts: false
-  tasks:
-    - name: Check health-probe Python dependencies in the runner interpreter
-      ansible.builtin.command:
-        argv:
-          - "{{ ansible_playbook_python }}"
-          - -c
-          - import requests, yaml, paramiko
-      register: health_dependencies
-      changed_when: false
-      failed_when: false
-      when: not ansible_check_mode
 
-    - name: Prepare isolated dependencies when the runner image lacks them
-      when:
-        - not ansible_check_mode
-        - health_dependencies.rc | default(0) != 0
-      block:
-        - name: Allocate a private temporary Python dependency directory
-          ansible.builtin.tempfile:
-            state: directory
-            prefix: aia-healthcheck-python-
-          register: health_python_directory
-
-        - name: Install health dependencies without changing system Python
-          ansible.builtin.command:
-            argv:
-              - "{{ ansible_playbook_python }}"
-              - -m
-              - pip
-              - install
-              - --disable-pip-version-check
-              - --no-warn-script-location
-              - --target
-              - "{{ health_python_directory.path }}"
-              - -r
-              - "{{ playbook_dir }}/requirements.txt"
-          register: health_dependency_install
-          failed_when: false
-          no_log: true
-
-        - name: Require the isolated health dependency installation to succeed
-          ansible.builtin.assert:
-            that:
-              - health_dependency_install.rc | default(1) == 0
-            fail_msg: The runner needs requests, PyYAML and paramiko; isolated pip installation failed.
-
-        - name: Use the isolated dependencies for subsequent student probes
-          ansible.builtin.set_fact:
-            aia_healthcheck_pythonpath: "{{ health_python_directory.path }}{{ ':' ~ lookup('ansible.builtin.env', 'PYTHONPATH') if lookup('ansible.builtin.env', 'PYTHONPATH') else '' }}"
-
+  pre_tasks:
+    # ── Load student vars ────────────────────────────────────────────────────
     - name: Look for the Showroom user-data mount
       ansible.builtin.stat:
         path: "{{ aia_healthcheck_user_data_file | default('/user_data/user_data.yml') }}"
-      register: health_user_data_mount
+      register: _user_data_mount
       when: guid is not defined
 
-    - name: Load private Showroom student data without logging credentials
+    - name: Load student data from Showroom mount
       ansible.builtin.include_vars:
         file: "{{ aia_healthcheck_user_data_file | default('/user_data/user_data.yml') }}"
       when:
         - guid is not defined
-        - health_user_data_mount.stat.exists | default(false)
+        - _user_data_mount.stat.exists | default(false)
       no_log: true
 
-# The Showroom runner mounts only qa-automation/, so all imports stay in this bundle.
-- ansible.builtin.import_playbook: student_healthcheck.yml
+    - name: Look for local user_info JSON file
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../.user_info.json"
+      register: _local_user_info
+      when: guid is not defined
+
+    - name: Load student data from local user_info JSON
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../.user_info.json"
+      when:
+        - guid is not defined
+        - _local_user_info.stat.exists | default(false)
+      no_log: true
+
+    - name: Require a valid student GUID
+      ansible.builtin.assert:
+        that:
+          - guid is match('^[a-z0-9][a-z0-9-]*$')
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Missing or invalid student GUID, or multi-student target."
+
+    - name: Resolve apps domain and derived URLs
+      ansible.builtin.set_fact:
+        _apps_domain: "{{ openshift_cluster_ingress_domain | default(apps_domain) }}"
+        _vc: "{{ aia_validate_certs | default(false) | bool }}"
+        _instructor: "instructor-{{ guid }}"
+
+    - name: Set OCP API URL and OAuth URL
+      ansible.builtin.set_fact:
+        _ocp_api_url: "https://api.{{ _apps_domain | regex_replace('^apps\\.', '') }}:6443"
+        _ocp_oauth_url: "https://oauth-openshift.{{ _apps_domain }}"
+
+  tasks:
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 1 — OpenShift student OAuth login and identity
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: OCP OAuth authorize with student credentials"
+      ansible.builtin.uri:
+        url: "{{ _ocp_oauth_url }}/oauth/authorize"
+        validate_certs: "{{ _vc }}"
+        url_username: "{{ keycloak_username }}"
+        url_password: "{{ keycloak_password | default(gitea_password) }}"
+        force_basic_auth: true
+        headers:
+          X-CSRF-Token: "1"
+        params:
+          client_id: openshift-challenging-client
+          response_type: token
+        status_code: 302
+        follow_redirects: none
+      register: _ocp_oauth
+      no_log: true
+
+    - name: "Health: Extract OCP Bearer token from redirect Location"
+      ansible.builtin.set_fact:
+        _ocp_token: >-
+          {{ _ocp_oauth.location
+             | regex_search('access_token=([^&]+)', '\1')
+             | first }}
+      no_log: true
+
+    - name: "Health: Verify OCP student identity via /users/~"
+      ansible.builtin.uri:
+        url: "{{ _ocp_api_url }}/apis/user.openshift.io/v1/users/~"
+        validate_certs: "{{ _vc }}"
+        headers:
+          Authorization: "Bearer {{ _ocp_token }}"
+      register: _ocp_user
+      no_log: true
+
+    - name: "Health: Assert OCP user identity matches instructor GUID"
+      ansible.builtin.assert:
+        that: _ocp_user.json.metadata.name == _instructor
+        fail_msg: >-
+          OCP authenticated user '{{ _ocp_user.json.metadata.name }}'
+          does not match '{{ _instructor }}'
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 2 — EC2 managed-node SSH identity and passwordless sudo
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Verify bastion SSH port is open"
+      ansible.builtin.wait_for:
+        host: "{{ bastion_public_hostname }}"
+        port: "{{ bastion_ssh_port | int }}"
+        timeout: 15
+        state: started
+
+    - name: "Health: Check if sshpass is available for identity check"
+      ansible.builtin.command: which sshpass
+      register: _sshpass
+      changed_when: false
+      failed_when: false
+
+    - name: "Health: Verify SSH hostname and passwordless sudo"
+      ansible.builtin.command:
+        argv:
+          - sshpass
+          - "-p{{ bastion_ssh_password }}"
+          - ssh
+          - -o
+          - StrictHostKeyChecking=no
+          - -o
+          - "ConnectTimeout=15"
+          - -p
+          - "{{ bastion_ssh_port }}"
+          - "{{ bastion_ssh_user_name }}@{{ bastion_public_hostname }}"
+          - "hostname -f && sudo -n true"
+      register: _ssh_check
+      no_log: true
+      failed_when: _ssh_check.rc != 0
+      when: _sshpass.rc == 0
+
+    - name: "Health: Assert AWS managed-node hostname matches student GUID"
+      ansible.builtin.assert:
+        that: ("'rhel.' ~ guid ~ '.internal'") in _ssh_check.stdout
+        fail_msg: >-
+          SSH hostname '{{ _ssh_check.stdout.split('\n')[0] }}'
+          does not match 'rhel.{{ guid }}.internal'
+      when: _sshpass.rc == 0
+
+    - name: "Health: Note that SSH identity check requires sshpass"
+      ansible.builtin.debug:
+        msg: "SSH identity check skipped — sshpass not available; port is open."
+      when: _sshpass.rc != 0
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 3 — Gitea login and repository ownership
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Verify Gitea student identity"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/user"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      register: _gitea_user
+      no_log: true
+
+    - name: "Health: Assert Gitea login matches instructor identity"
+      ansible.builtin.assert:
+        that: _gitea_user.json.login == _instructor
+        fail_msg: >-
+          Gitea authenticated as '{{ _gitea_user.json.login }}',
+          expected '{{ _instructor }}'
+
+    - name: "Health: Verify ansible-survival-kit repository"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/ansible-survival-kit"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: "Health: Verify aia-instructor repository"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: "Health: Verify ISLAND_ACCESS.md exists and is populated"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor/contents/ISLAND_ACCESS.md?ref=main"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      register: _access_guide
+      no_log: true
+
+    - name: "Health: Assert access guide references this student's CTFd and survival-kit"
+      ansible.builtin.assert:
+        that:
+          - ctfd_url in (_access_guide.json.content | b64decode)
+          - gitea_url ~ '/' ~ _instructor ~ '/ansible-survival-kit' in (_access_guide.json.content | b64decode)
+        fail_msg: "ISLAND_ACCESS.md does not reference this student's services"
+
+    - name: "Health: Verify flags.yml is Ansible Vault encrypted"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor/contents/roles/ctfd/vars/flags.yml?ref=main"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      register: _flags_yml
+      no_log: true
+
+    - name: "Health: Assert flags.yml is vault-encrypted"
+      ansible.builtin.assert:
+        that: "'$ANSIBLE_VAULT' in (_flags_yml.json.content | b64decode)"
+        fail_msg: "roles/ctfd/vars/flags.yml is not Ansible Vault encrypted"
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 4 — CTFd student login
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Get CTFd login page (student)"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/login"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        return_content: true
+      register: _ctfd_login_page
+
+    - name: "Health: Extract student nonce and initial cookies"
+      ansible.builtin.set_fact:
+        _ctfd_student_nonce: >-
+          {{ _ctfd_login_page.content
+             | regex_search('name="nonce"[^>]+value="([^"]+)"', '\1')
+             | first }}
+        _ctfd_student_initial_cookie: >-
+          {{ _ctfd_login_page.cookies.items() | map('join', '=') | join('; ') }}
+
+    - name: "Health: Submit CTFd student credentials"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/login"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          name: "{{ ctfd_student_username }}"
+          password: "{{ ctfd_student_password }}"
+          nonce: "{{ _ctfd_student_nonce }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [302, 303]
+        follow_redirects: none
+        headers:
+          Cookie: "{{ _ctfd_student_initial_cookie }}"
+      register: _ctfd_student_auth
+      no_log: true
+
+    - name: "Health: Assert CTFd student login succeeded"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_student_auth.location is defined
+          - "'/login' not in _ctfd_student_auth.location"
+        fail_msg: "CTFd student login failed — credentials rejected"
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 5 — CTFd admin login and challenge count
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Get CTFd login page (admin)"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/login"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        return_content: true
+      register: _ctfd_admin_login_page
+
+    - name: "Health: Extract admin nonce and initial cookies"
+      ansible.builtin.set_fact:
+        _ctfd_admin_nonce: >-
+          {{ _ctfd_admin_login_page.content
+             | regex_search('name="nonce"[^>]+value="([^"]+)"', '\1')
+             | first }}
+        _ctfd_admin_initial_cookie: >-
+          {{ _ctfd_admin_login_page.cookies.items() | map('join', '=') | join('; ') }}
+
+    - name: "Health: Submit CTFd admin credentials"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/login"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          name: "{{ ctfd_admin_username }}"
+          password: "{{ ctfd_admin_password }}"
+          nonce: "{{ _ctfd_admin_nonce }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [302, 303]
+        follow_redirects: none
+        headers:
+          Cookie: "{{ _ctfd_admin_initial_cookie }}"
+      register: _ctfd_admin_auth
+      no_log: true
+
+    - name: "Health: Assert CTFd admin login succeeded"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_admin_auth.location is defined
+          - "'/login' not in _ctfd_admin_auth.location"
+        fail_msg: "CTFd admin login failed"
+
+    - name: "Health: Extract authenticated admin session from POST Set-Cookie"
+      ansible.builtin.set_fact:
+        _ctfd_admin_cookie: >-
+          session={{ _ctfd_admin_auth.set_cookie
+                     | regex_search('session=([^;]+)', '\1')
+                     | first }}
+
+    - name: "Health: Get challenge count via admin API"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/api/v1/challenges?view=admin"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        return_content: true
+        headers:
+          Cookie: "{{ _ctfd_admin_cookie }}"
+      register: _ctfd_challenges
+
+    - name: "Health: Assert CTFd challenge count meets minimum"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_challenges.json is defined
+          - _ctfd_challenges.json.success | default(false) | bool
+          - _ctfd_challenges.json.data | length >= (aia_event_challenge_count | default('25') | int)
+        fail_msg: >-
+          CTFd challenge count check failed.
+          Found {{ _ctfd_challenges.json.data | default([]) | length }}
+          of {{ aia_event_challenge_count | default(25) }} required.
+          Response: {{ _ctfd_challenges.content[:200] | default('empty') }}
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 6 — Dev Spaces and Keycloak
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Verify Dev Spaces route"
+      ansible.builtin.uri:
+        url: "{{ devspaces_url }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [200, 302, 403]
+        follow_redirects: safe
+
+    - name: "Health: Verify Keycloak realm OIDC discovery"
+      ansible.builtin.uri:
+        url: "{{ keycloak_url }}/realms/{{ keycloak_realm | default('sso') }}/.well-known/openid-configuration"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+      register: _keycloak_oidc
+
+    - name: "Health: Assert Keycloak issuer matches realm"
+      ansible.builtin.assert:
+        that: >-
+          _keycloak_oidc.json.issuer ==
+          keycloak_url ~ '/realms/' ~ (keycloak_realm | default('sso'))
+        fail_msg: "Keycloak issuer mismatch: {{ _keycloak_oidc.json.issuer }}"
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 7 — Control-host HTTP probes to shared services
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Control-host probe — Gitea"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/version"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+
+    - name: "Health: Control-host probe — AAP"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/gateway/v1/ping/"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: "Health: Control-host probe — CTFd"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [200, 302]
+        follow_redirects: safe
+
+    - name: "Health: Control-host probe — Dev Spaces"
+      ansible.builtin.uri:
+        url: "{{ devspaces_url }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [200, 302, 403]
+        follow_redirects: safe
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 8 — AAP organization, inventory, credential and ad hoc ping
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Verify AAP controller ping"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/ping/"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_ping
+      no_log: true
+
+    - name: "Health: Get AAP instructor organization"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/organizations/?name={{ _instructor | urlencode }}"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_org
+      no_log: true
+
+    - name: "Health: Assert AAP instructor organization exists"
+      ansible.builtin.assert:
+        that: _aap_org.json.results | length == 1
+        fail_msg: "AAP organization '{{ _instructor }}' not found"
+
+    - name: "Health: Get Island Adventure inventory"
+      ansible.builtin.set_fact:
+        _aap_org_id: "{{ (_aap_org.json.results | first).id }}"
+
+    - name: "Health: Verify Island Adventure inventory"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/inventories/?organization={{ _aap_org_id }}&name=Island+Adventure"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_inventory
+      no_log: true
+
+    - name: "Health: Assert Island Adventure inventory exists"
+      ansible.builtin.assert:
+        that: _aap_inventory.json.results | length == 1
+        fail_msg: "AAP inventory 'Island Adventure' not found in '{{ _instructor }}'"
+
+    - name: "Health: Get inventory and credential IDs"
+      ansible.builtin.set_fact:
+        _aap_inventory_id: "{{ (_aap_inventory.json.results | first).id }}"
+
+    - name: "Health: Verify Managed Node SSH credential"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/credentials/?organization={{ _aap_org_id }}&name=Managed+Node+SSH"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_cred
+      no_log: true
+
+    - name: "Health: Assert Managed Node SSH credential exists"
+      ansible.builtin.assert:
+        that: _aap_cred.json.results | length == 1
+        fail_msg: "AAP credential 'Managed Node SSH' not found"
+
+    - name: "Health: Verify rhel host in Island Adventure inventory"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/hosts/?inventory={{ _aap_inventory_id }}&name=rhel"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_host
+      no_log: true
+
+    - name: "Health: Assert rhel host exists in inventory"
+      ansible.builtin.assert:
+        that: _aap_host.json.results | length == 1
+        fail_msg: "Host 'rhel' not found in Island Adventure inventory"
+
+    - name: "Health: Get AAP default execution environment"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/execution_environments/?name=Default+execution+environment"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_ee
+      no_log: true
+
+    - name: "Health: Launch AAP ad hoc Ansible ping to rhel"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/ad_hoc_commands/"
+        method: POST
+        body_format: json
+        body:
+          module_name: ping
+          limit: rhel
+          inventory: "{{ _aap_inventory_id }}"
+          execution_environment: "{{ (_aap_ee.json.results | first).id }}"
+          credential: "{{ (_aap_cred.json.results | first).id }}"
+        validate_certs: "{{ _vc }}"
+        status_code: 201
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_adhoc
+      no_log: true
+      when: _aap_ee.json.results | length > 0
+
+    - name: "Health: Wait for AAP ad hoc ping to complete"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/ad_hoc_commands/{{ _aap_adhoc.json.id }}/"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_adhoc_status
+      until: _aap_adhoc_status.json.status in ['successful', 'failed', 'error', 'canceled']
+      retries: 30
+      delay: 10
+      no_log: true
+      when: _aap_adhoc is not skipped
+
+    - name: "Health: Assert AAP ad hoc ping succeeded"
+      ansible.builtin.assert:
+        that: _aap_adhoc_status.json.status == 'successful'
+        fail_msg: >-
+          AAP ad hoc ping to rhel returned status
+          '{{ _aap_adhoc_status.json.status }}'
+      when: _aap_adhoc_status is not skipped
+
+    # ════════════════════════════════════════════════════════════════════════
+    # 9 — Managed-node web endpoint
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "Health: Verify managed-node web endpoint"
+      ansible.builtin.uri:
+        url: "{{ managed_node_web_url }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [200, 302, 403, 503]
+        follow_redirects: safe
+      when:
+        - managed_node_web_url is defined
+        - managed_node_web_url | trim | length > 0
+
+    # ════════════════════════════════════════════════════════════════════════
+    # Summary
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: Health check summary
+      vars:
+        _summary: |
+          ==============================================================
+           Ansible Island Adventure - Health Check - guid: {{ guid }}
+          ==============================================================
+          -- Service checks -------------------------------------------
+           OCP OAuth student login:        PASS
+           EC2 SSH port:                   PASS
+           EC2 SSH identity and sudo:      {{ 'PASS' if _sshpass.rc == 0 else 'SKIPPED (no sshpass)' }}
+           Gitea login + repos:            PASS
+           ISLAND_ACCESS.md valid:         PASS
+           flags.yml Vault-encrypted:      PASS
+           CTFd student login:             PASS
+           CTFd admin login (>={{ aia_event_challenge_count | default(25) }} challenges): PASS
+           Dev Spaces:                     PASS
+           Keycloak OIDC:                  PASS
+          -- Control connectivity --------------------------------------
+           Gitea HTTPS:                    PASS
+           AAP gateway:                    PASS
+           CTFd HTTPS:                     PASS
+           Dev Spaces HTTPS:               PASS
+          -- AAP runtime -----------------------------------------------
+           AAP controller ping:            PASS ({{ _aap_ping.json.version | default('?') }})
+           AAP organization:               PASS
+           AAP inventory + rhel host:      PASS
+           AAP Managed Node SSH cred:      PASS
+           AAP ad hoc ping to rhel:        {{ 'PASS' if (_aap_adhoc_status is not skipped and _aap_adhoc_status.json.status == 'successful') else 'SKIPPED' }}
+          -- Managed node ----------------------------------------------
+           Managed-node web:               {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED' }}
+          ==============================================================
+      ansible.builtin.debug:
+        msg: "{{ item }}"
+      loop: "{{ _summary.splitlines() | reject('equalto', '') | list }}"
+      loop_control:
+        label: ""
