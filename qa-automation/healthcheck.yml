@@ -67,16 +67,13 @@
 
     - name: "Health: OCP OAuth authorize with student credentials"
       ansible.builtin.uri:
-        url: "{{ _ocp_oauth_url }}/oauth/authorize"
+        url: "{{ _ocp_oauth_url }}/oauth/authorize?client_id=openshift-challenging-client&response_type=token"
         validate_certs: "{{ _vc }}"
         url_username: "{{ keycloak_username }}"
         url_password: "{{ keycloak_password | default(gitea_password) }}"
         force_basic_auth: true
         headers:
           X-CSRF-Token: "1"
-        params:
-          client_id: openshift-challenging-client
-          response_type: token
         status_code: 302
         follow_redirects: none
       register: _ocp_oauth
