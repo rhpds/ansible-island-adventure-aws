@@ -1,13 +1,25 @@
 ---
-# Showroom invokes this file at /stream/qa/e2e.
-# For local runs: ansible-playbook qa-automation/e2e.yml -e @.user_info.json
-#   or place vars in .user_info.json at the project root (auto-loaded when guid is unset).
-- name: "End-to-End Test — AWS Ansible Island Adventure"
+# Ansible Island Adventure — E2E learner journey (M3–M5 automated checks)
+# Attended steps: browser UI, Dev Spaces workspace creation, live game play — remain manual.
+#
+# Run locally: ansible-playbook qa-automation/e2e.yml -e @.user_info.json
+# Showroom:   invoked at /stream/qa/e2e (aia_validate_certs defaults to false inside cluster)
+
+- name: "E2E: Ansible Island Adventure learner journey"
   hosts: localhost
   connection: local
   gather_facts: false
+  vars:
+    _expected_categories:
+      - "Warm Up"
+      - "Let's Get Started"
+      - "At the Beach"
+      - "Treasure Hunt"
+      - "Side Quest"
+      - "Trivia"
 
   pre_tasks:
+    # ── Load student vars ────────────────────────────────────────────────────
     - name: Look for the Showroom user-data mount
       ansible.builtin.stat:
         path: "{{ aia_healthcheck_user_data_file | default('/user_data/user_data.yml') }}"
@@ -43,64 +55,205 @@
           Missing or invalid student GUID. Supply via Showroom mount,
           local .user_info.json, or -e guid=<guid>.
 
-    - name: Resolve apps domain and derive cluster URLs
+    - name: Resolve apps domain and derived URLs
       ansible.builtin.set_fact:
         _apps_domain: "{{ openshift_cluster_ingress_domain | default(apps_domain) }}"
+        _vc: "{{ aia_validate_certs | default(false) | bool }}"
+        _instructor: "instructor-{{ guid }}"
 
     - name: Set OCP API URL and Showroom URL
       ansible.builtin.set_fact:
         _ocp_api_url: "https://api.{{ _apps_domain | regex_replace('^apps\\.', '') }}:6443"
         _showroom_url: "https://showroom-showroom-{{ guid }}.{{ _apps_domain }}"
-        _validate_certs: "{{ aia_validate_certs | default(false) | bool }}"
 
-  tasks:
-    # ── Post-provision status ──────────────────────────────────────────────────
+    # ── Assert post-provision status ─────────────────────────────────────────
     - name: "E2E: Assert post-provision status is complete"
       ansible.builtin.assert:
         that: aia_post_provision_status == "complete"
         fail_msg: "aia_post_provision_status is '{{ aia_post_provision_status }}', expected 'complete'"
       when: aia_post_provision_status is defined
 
-    # ── OpenShift ──────────────────────────────────────────────────────────────
-    - name: "E2E: Verify OpenShift API health"
+  tasks:
+
+    # ════════════════════════════════════════════════════════════════════════
+    # M3 — Play the Game: CTFd student login and challenge board
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "M3: Get CTFd login page (student)"
       ansible.builtin.uri:
-        url: "{{ _ocp_api_url }}/healthz"
-        validate_certs: "{{ _validate_certs }}"
+        url: "{{ ctfd_url }}/login"
+        validate_certs: "{{ _vc }}"
         status_code: 200
+        return_content: true
+      register: _ctfd_login_page
+      no_log: true
 
-    - name: "E2E: Verify OpenShift console is reachable"
-      ansible.builtin.uri:
-        url: "{{ openshift_console_url | default(ocp_console_url) }}"
-        validate_certs: "{{ _validate_certs }}"
-        status_code: [200, 302, 403]
-        follow_redirects: safe
+    - name: "M3: Extract CTFd nonce from login page"
+      ansible.builtin.set_fact:
+        _ctfd_nonce: >-
+          {{ _ctfd_login_page.content
+             | regex_search('name="nonce"[^>]+value="([^"]+)"', '\1')
+             | first }}
+      no_log: true
 
-    # ── Keycloak ───────────────────────────────────────────────────────────────
-    - name: "E2E: Verify Keycloak realm OIDC discovery"
+    - name: "M3: Submit CTFd student credentials"
       ansible.builtin.uri:
-        url: "{{ keycloak_url }}/realms/{{ keycloak_realm | default('sso') }}/.well-known/openid-configuration"
-        validate_certs: "{{ _validate_certs }}"
+        url: "{{ ctfd_url }}/login"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          name: "{{ ctfd_student_username }}"
+          password: "{{ ctfd_student_password }}"
+          nonce: "{{ _ctfd_nonce }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [302, 303]
+        follow_redirects: none
+        headers:
+          Cookie: "session={{ _ctfd_login_page.cookies.session }}"
+      register: _ctfd_student_auth
+      no_log: true
+
+    - name: "M3: Assert CTFd student login succeeded (not redirected back to /login)"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_student_auth.location is defined
+          - "'/login' not in _ctfd_student_auth.location"
+        fail_msg: "CTFd student login failed — credentials rejected or redirect loop"
+
+    # ── CTFd admin login ─────────────────────────────────────────────────────
+
+    - name: "M4: Get CTFd login page (admin)"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/login"
+        validate_certs: "{{ _vc }}"
         status_code: 200
-      register: _keycloak_discovery
+        return_content: true
+      register: _ctfd_admin_login_page
+      no_log: true
 
-    - name: "E2E: Assert Keycloak issuer matches realm"
+    - name: "M4: Extract CTFd admin login nonce"
+      ansible.builtin.set_fact:
+        _ctfd_admin_nonce: >-
+          {{ _ctfd_admin_login_page.content
+             | regex_search('name="nonce"[^>]+value="([^"]+)"', '\1')
+             | first }}
+        _ctfd_admin_session: "{{ _ctfd_admin_login_page.cookies.session }}"
+      no_log: true
+
+    - name: "M4: Submit CTFd admin credentials"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/login"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          name: "{{ ctfd_admin_username }}"
+          password: "{{ ctfd_admin_password }}"
+          nonce: "{{ _ctfd_admin_nonce }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [302, 303]
+        follow_redirects: none
+        headers:
+          Cookie: "session={{ _ctfd_admin_session }}"
+      register: _ctfd_admin_auth
+      no_log: true
+
+    - name: "M4: Assert CTFd admin login succeeded"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_admin_auth.location is defined
+          - "'/login' not in _ctfd_admin_auth.location"
+        fail_msg: "CTFd admin login failed"
+
+    - name: "M4: Get CTFd CSRF token from settings page"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/settings"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        return_content: true
+        headers:
+          Cookie: "session={{ _ctfd_admin_auth.cookies.session }}"
+      register: _ctfd_settings_page
+      no_log: true
+
+    - name: "M4: Extract CTFd CSRF token"
+      ansible.builtin.set_fact:
+        _ctfd_csrf: >-
+          {{ _ctfd_settings_page.content
+             | regex_search("csrfNonce['\"\s:]+([a-fA-F0-9]+)", '\1')
+             | first }}
+        _ctfd_admin_cookie: "session={{ _ctfd_admin_auth.cookies.session }}"
+      no_log: true
+
+    - name: "M4: Get all challenges (admin view)"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/api/v1/challenges?view=admin"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        headers:
+          Cookie: "{{ _ctfd_admin_cookie }}"
+          CSRF-Token: "{{ _ctfd_csrf }}"
+      register: _ctfd_challenges
+      no_log: true
+
+    - name: "M4: Assert challenge count matches aia_event_challenge_count"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_challenges.json.data | length >= (aia_event_challenge_count | default('25') | int)
+        fail_msg: >-
+          Expected {{ aia_event_challenge_count | default(25) }} challenges,
+          found {{ _ctfd_challenges.json.data | length }}
+
+    - name: "M4: Collect challenge categories"
+      ansible.builtin.set_fact:
+        _ctfd_categories: "{{ _ctfd_challenges.json.data | map(attribute='category') | list | unique }}"
+
+    - name: "M4: Assert all required categories are present"
+      ansible.builtin.assert:
+        that: item in _ctfd_categories
+        fail_msg: "Required CTFd category '{{ item }}' is missing from the board"
+      loop: "{{ _expected_categories }}"
+
+    - name: "M3: Assert Warm Up has 'Write your name in the sand' challenge"
       ansible.builtin.assert:
         that: >-
-          _keycloak_discovery.json.issuer ==
-          keycloak_url ~ '/realms/' ~ (keycloak_realm | default('sso'))
-        fail_msg: "Keycloak issuer mismatch: {{ _keycloak_discovery.json.issuer }}"
+          _ctfd_challenges.json.data
+          | selectattr('category', 'equalto', 'Warm Up')
+          | selectattr('name', 'match', '(?i)write your name')
+          | list | length > 0
+        fail_msg: "'Write your name in the sand' challenge is missing from the Warm Up category"
 
-    # ── Gitea ──────────────────────────────────────────────────────────────────
-    - name: "E2E: Verify Gitea API version"
+    - name: "M4: Assert no challenge flag is a placeholder"
       ansible.builtin.uri:
-        url: "{{ gitea_url }}/api/v1/version"
-        validate_certs: "{{ _validate_certs }}"
+        url: "{{ ctfd_url }}/api/v1/challenges/{{ item.id }}/flags"
+        validate_certs: "{{ _vc }}"
         status_code: 200
+        headers:
+          Cookie: "{{ _ctfd_admin_cookie }}"
+          CSRF-Token: "{{ _ctfd_csrf }}"
+      register: _ctfd_flags_check
+      no_log: true
+      loop: "{{ _ctfd_challenges.json.data }}"
+      loop_control:
+        label: "{{ item.name }}"
 
-    - name: "E2E: Verify instructor Gitea identity"
+    - name: "M4: Assert every flag has a non-empty non-placeholder value"
+      ansible.builtin.assert:
+        that:
+          - item.json.data | length > 0
+          - item.json.data | rejectattr('content', 'in', ['', 'CHANGEME', 'FLAG{changeme}']) | list | length == item.json.data | length
+        fail_msg: "Challenge flags contain placeholders or empty content"
+      loop: "{{ _ctfd_flags_check.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # ════════════════════════════════════════════════════════════════════════
+    # M3 — Play the Game: Gitea survival-kit repos and branches
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "M3: Verify Gitea instructor identity"
       ansible.builtin.uri:
         url: "{{ gitea_url }}/api/v1/user"
-        validate_certs: "{{ _validate_certs }}"
+        validate_certs: "{{ _vc }}"
         status_code: 200
         user: "{{ gitea_username }}"
         password: "{{ gitea_password }}"
@@ -108,147 +261,345 @@
       register: _gitea_user
       no_log: true
 
-    - name: "E2E: Assert Gitea login matches student identity"
+    - name: "M3: Assert Gitea login matches instructor identity"
       ansible.builtin.assert:
-        that: _gitea_user.json.login == gitea_username
-        fail_msg: "Gitea authenticated user '{{ _gitea_user.json.login }}' does not match '{{ gitea_username }}'"
+        that: _gitea_user.json.login == _instructor
+        fail_msg: "Gitea authenticated as '{{ _gitea_user.json.login }}', expected '{{ _instructor }}'"
 
-    - name: "E2E: Verify instructor ansible-survival-kit repo"
+    - name: "M3: Verify ansible-survival-kit main branch"
       ansible.builtin.uri:
-        url: "{{ gitea_url }}/api/v1/repos/{{ gitea_username }}/ansible-survival-kit"
-        validate_certs: "{{ _validate_certs }}"
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/ansible-survival-kit/branches/main"
+        validate_certs: "{{ _vc }}"
         status_code: 200
         user: "{{ gitea_username }}"
         password: "{{ gitea_password }}"
         force_basic_auth: true
       no_log: true
 
-    - name: "E2E: Verify instructor aia-instructor repo"
+    - name: "M3: Verify ansible-survival-kit treasurehunt branch"
       ansible.builtin.uri:
-        url: "{{ gitea_url }}/api/v1/repos/{{ gitea_username }}/aia-instructor"
-        validate_certs: "{{ _validate_certs }}"
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/ansible-survival-kit/branches/treasurehunt"
+        validate_certs: "{{ _vc }}"
         status_code: 200
         user: "{{ gitea_username }}"
         password: "{{ gitea_password }}"
         force_basic_auth: true
       no_log: true
 
-    - name: "E2E: Verify access guide is reachable"
+    - name: "M3: Verify survival-kit learner assets on main branch"
       ansible.builtin.uri:
-        url: "{{ aia_access_guide_url }}"
-        validate_certs: "{{ _validate_certs }}"
-        status_code: [200, 302]
-        follow_redirects: safe
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/ansible-survival-kit/contents/{{ item }}?ref=main"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
         user: "{{ gitea_username }}"
         password: "{{ gitea_password }}"
         force_basic_auth: true
       no_log: true
-      when: aia_access_guide_url is defined
+      loop:
+        - hello-world.yml
+        - message-in-a-bottle.txt
+        - .devfile.yaml
+      loop_control:
+        label: "{{ item }}"
 
-    # ── CTFd ───────────────────────────────────────────────────────────────────
-    - name: "E2E: Verify CTFd instance is serving"
+    - name: "M3: Verify survival-kit treasure hunt playbooks on treasurehunt branch"
       ansible.builtin.uri:
-        url: "{{ ctfd_url }}"
-        validate_certs: "{{ _validate_certs }}"
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/ansible-survival-kit/contents/{{ item }}?ref=treasurehunt"
+        validate_certs: "{{ _vc }}"
         status_code: 200
-        follow_redirects: safe
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+      loop:
+        - hello-world.yml
+        - secret-word.yml
+        - apache/apache_role_install.yml
+      loop_control:
+        label: "{{ item }}"
 
-    - name: "E2E: Verify CTFd challenges endpoint is accessible"
+    # ════════════════════════════════════════════════════════════════════════
+    # M4 — Explore the Environment: Instructor repository
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "M4: Verify aia-instructor repo exists"
       ansible.builtin.uri:
-        url: "{{ ctfd_url }}/api/v1/challenges"
-        validate_certs: "{{ _validate_certs }}"
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: "M4: Verify instructor toolkit files exist in aia-instructor"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor/contents/{{ item }}?ref=main"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+      loop:
+        - deploy.yml
+        - update-challenges.yml
+        - generate-handouts.yml
+        - ISLAND_ACCESS.md
+        - tasks/discover.yml
+        - tasks/content.yml
+        - roles/ctfd/vars/challenges.yml
+        - roles/ctfd/vars/flags.yml
+        - .devfile.yaml
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "M4: Get ISLAND_ACCESS.md content"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor/contents/ISLAND_ACCESS.md?ref=main"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      register: _access_guide
+      no_log: true
+
+    - name: "M4: Decode ISLAND_ACCESS.md"
+      ansible.builtin.set_fact:
+        _access_guide_text: "{{ _access_guide.json.content | b64decode }}"
+
+    - name: "M4: Assert access guide contains instructor CTFd URL and Gitea survival-kit link"
+      ansible.builtin.assert:
+        that:
+          - ctfd_url in _access_guide_text
+          - gitea_url ~ '/' ~ _instructor ~ '/ansible-survival-kit' in _access_guide_text
+        fail_msg: "ISLAND_ACCESS.md is missing CTFd URL or Gitea survival-kit link for this student"
+
+    - name: "M4: Get challenges.yml content"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor/contents/roles/ctfd/vars/challenges.yml?ref=main"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      register: _challenges_yml
+      no_log: true
+
+    - name: "M4: Decode challenges.yml and parse"
+      ansible.builtin.set_fact:
+        _challenges_def: "{{ _challenges_yml.json.content | b64decode | from_yaml }}"
+
+    - name: "M4: Assert challenges.yml has at least 25 base definitions"
+      ansible.builtin.assert:
+        that: _challenges_def.ctfd_challenges | length >= 25
+        fail_msg: >-
+          challenges.yml has only {{ _challenges_def.ctfd_challenges | length }} entries,
+          expected at least 25
+
+    - name: "M4: Assert Ansible Docs challenge exists in Warm Up category"
+      ansible.builtin.assert:
+        that: >-
+          _challenges_def.ctfd_challenges
+          | selectattr('name', 'equalto', 'Ansible Docs')
+          | selectattr('category', 'equalto', 'Warm Up')
+          | list | length > 0
+        fail_msg: "'Ansible Docs' challenge in Warm Up category is missing from challenges.yml"
+
+    - name: "M4: Verify flags.yml is vault-encrypted"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ _instructor }}/aia-instructor/contents/roles/ctfd/vars/flags.yml?ref=main"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      register: _flags_yml
+      no_log: true
+
+    - name: "M4: Assert flags.yml is Ansible Vault encrypted"
+      ansible.builtin.assert:
+        that: "'$ANSIBLE_VAULT' in (_flags_yml.json.content | b64decode)"
+        fail_msg: "roles/ctfd/vars/flags.yml is not Ansible Vault encrypted"
+
+    # ════════════════════════════════════════════════════════════════════════
+    # M3 — Play the Game: AAP organization, inventory, and credential
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "M3: Verify AAP instructor organization"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/organizations/"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_orgs
+      no_log: true
+
+    - name: "M3: Assert instructor organization exists in AAP"
+      ansible.builtin.assert:
+        that: _aap_orgs.json.results | selectattr('name', 'equalto', _instructor) | list | length == 1
+        fail_msg: "AAP organization '{{ _instructor }}' not found"
+
+    - name: "M3: Get instructor organization ID"
+      ansible.builtin.set_fact:
+        _aap_org_id: >-
+          {{ (_aap_orgs.json.results | selectattr('name', 'equalto', _instructor) | list | first).id }}
+
+    - name: "M3: Verify Island Adventure inventory exists"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/inventories/?organization={{ _aap_org_id }}"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_inventories
+      no_log: true
+
+    - name: "M3: Assert Island Adventure inventory exists"
+      ansible.builtin.assert:
+        that: _aap_inventories.json.results | selectattr('name', 'equalto', 'Island Adventure') | list | length == 1
+        fail_msg: "AAP inventory 'Island Adventure' not found in organization '{{ _instructor }}'"
+
+    - name: "M3: Get Island Adventure inventory ID"
+      ansible.builtin.set_fact:
+        _aap_inventory_id: >-
+          {{ (_aap_inventories.json.results | selectattr('name', 'equalto', 'Island Adventure') | list | first).id }}
+
+    - name: "M3: Verify rhel host in Island Adventure inventory"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/hosts/?inventory={{ _aap_inventory_id }}&name=rhel"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_hosts
+      no_log: true
+
+    - name: "M3: Assert rhel host exists in Island Adventure inventory"
+      ansible.builtin.assert:
+        that: _aap_hosts.json.results | length == 1
+        fail_msg: "Host 'rhel' not found in Island Adventure inventory"
+
+    - name: "M3: Verify Managed Node SSH credential exists"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/credentials/?organization={{ _aap_org_id }}&name=Managed+Node+SSH"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_credentials
+      no_log: true
+
+    - name: "M3: Assert Managed Node SSH credential exists"
+      ansible.builtin.assert:
+        that: _aap_credentials.json.results | length == 1
+        fail_msg: "AAP credential 'Managed Node SSH' not found in organization '{{ _instructor }}'"
+
+    # ════════════════════════════════════════════════════════════════════════
+    # M4 — Explore the Environment: OCP console and Dev Spaces
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "M4: Verify OpenShift console is reachable"
+      ansible.builtin.uri:
+        url: "{{ openshift_console_url | default(ocp_console_url) }}"
+        validate_certs: "{{ _vc }}"
         status_code: [200, 302, 403]
         follow_redirects: safe
 
-    # ── AAP ────────────────────────────────────────────────────────────────────
-    - name: "E2E: Verify AAP gateway ping"
-      ansible.builtin.uri:
-        url: "{{ aap_url }}/api/gateway/v1/ping/"
-        validate_certs: "{{ _validate_certs }}"
-        status_code: 200
-        user: "{{ aap_username }}"
-        password: "{{ aap_password }}"
-        force_basic_auth: true
-      no_log: true
-
-    - name: "E2E: Verify AAP controller ping"
-      ansible.builtin.uri:
-        url: "{{ aap_url }}/api/controller/v2/ping/"
-        validate_certs: "{{ _validate_certs }}"
-        status_code: 200
-        user: "{{ aap_username }}"
-        password: "{{ aap_password }}"
-        force_basic_auth: true
-      register: _aap_controller
-      no_log: true
-
-    - name: "E2E: Assert AAP controller is healthy"
-      ansible.builtin.assert:
-        that: _aap_controller.json.ha is defined
-        fail_msg: "AAP controller ping did not return expected fields"
-
-    # ── Dev Spaces ─────────────────────────────────────────────────────────────
-    - name: "E2E: Verify Dev Spaces route"
+    - name: "M4: Verify Dev Spaces is accessible"
       ansible.builtin.uri:
         url: "{{ devspaces_url }}"
-        validate_certs: "{{ _validate_certs }}"
+        validate_certs: "{{ _vc }}"
         status_code: [200, 302, 403]
         follow_redirects: safe
 
-    # ── Managed node web ───────────────────────────────────────────────────────
-    - name: "E2E: Verify managed node web endpoint"
+    - name: "M4: Verify Keycloak realm OIDC discovery"
       ansible.builtin.uri:
-        url: "{{ managed_node_web_url }}"
-        validate_certs: "{{ _validate_certs }}"
-        status_code: [200, 302, 403, 503]
-        follow_redirects: safe
-      when:
-        - managed_node_web_url is defined
-        - managed_node_web_url | trim | length > 0
+        url: "{{ keycloak_url }}/realms/{{ keycloak_realm | default('sso') }}/.well-known/openid-configuration"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+      register: _keycloak_oidc
 
-    # ── Bastion SSH ────────────────────────────────────────────────────────────
-    - name: "E2E: Verify bastion SSH port is open"
+    - name: "M4: Assert Keycloak issuer matches realm URL"
+      ansible.builtin.assert:
+        that: >-
+          _keycloak_oidc.json.issuer ==
+          keycloak_url ~ '/realms/' ~ (keycloak_realm | default('sso'))
+        fail_msg: "Keycloak issuer mismatch: {{ _keycloak_oidc.json.issuer }}"
+
+    # ════════════════════════════════════════════════════════════════════════
+    # M3 — Managed node SSH and web endpoint
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: "M3: Verify bastion SSH port is open"
       ansible.builtin.wait_for:
         host: "{{ bastion_public_hostname }}"
         port: "{{ bastion_ssh_port | int }}"
         timeout: 10
         state: started
 
-    # ── Showroom ───────────────────────────────────────────────────────────────
-    - name: "E2E: Verify Showroom is reachable"
+    - name: "M3: Verify managed node web endpoint (post-Apache deployment)"
       ansible.builtin.uri:
-        url: "{{ _showroom_url }}"
-        validate_certs: "{{ _validate_certs }}"
-        status_code: [200, 302, 403]
+        url: "{{ managed_node_web_url }}"
+        validate_certs: "{{ _vc }}"
+        status_code: [200, 302, 403, 503]
         follow_redirects: safe
+      when:
+        - managed_node_web_url is defined
+        - managed_node_web_url | trim | length > 0
+
+    # ════════════════════════════════════════════════════════════════════════
+    # Showroom stream endpoint
+    # ════════════════════════════════════════════════════════════════════════
 
     - name: "E2E: Verify Showroom e2e stream endpoint"
       ansible.builtin.uri:
         url: "{{ _showroom_url }}/stream/qa/e2e"
-        validate_certs: "{{ _validate_certs }}"
+        validate_certs: "{{ _vc }}"
         status_code: [200, 206]
         follow_redirects: safe
 
-    # ── Summary ────────────────────────────────────────────────────────────────
-    - name: E2E test summary
+    # ════════════════════════════════════════════════════════════════════════
+    # Summary
+    # ════════════════════════════════════════════════════════════════════════
+
+    - name: E2E learner journey summary
       ansible.builtin.debug:
         msg: |
-          ══════════════════════════════════════════
-           End-to-End Test Results — guid: {{ guid }}
-          ══════════════════════════════════════════
-           Post-provision:        {{ aia_post_provision_status | default('N/A') | upper }}
-           OpenShift API:         PASS
-           OpenShift console:     PASS
-           Keycloak (OIDC):       PASS
-           Gitea login + repos:   PASS
-           CTFd instance:         PASS
-           CTFd challenges API:   PASS
-           AAP gateway:           PASS
-           AAP controller:        PASS ({{ _aap_controller.json.version | default('?') }})
-           Dev Spaces:            PASS
-           Managed node web:      {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED' }}
-           Bastion SSH:           PASS
-           Showroom:              PASS
-          ══════════════════════════════════════════
-           Expected challenges: {{ aia_event_challenge_count | default('25') }}
-           Showroom stream: {{ _showroom_url }}/stream/qa/e2e
+          ══════════════════════════════════════════════════════════════
+           Ansible Island Adventure — E2E Summary — guid: {{ guid }}
+          ══════════════════════════════════════════════════════════════
+           Post-provision status:          {{ aia_post_provision_status | default('N/A') | upper }}
+          ── M3 Play the Game ─────────────────────────────────────────
+           CTFd student login:             PASS
+           CTFd challenge count (≥{{ aia_event_challenge_count | default(25) }}):  PASS ({{ _ctfd_challenges.json.data | length }} loaded)
+           CTFd categories (all 6):        PASS
+           Warm Up "Write your name":      PASS
+           Gitea student identity:         PASS
+           ansible-survival-kit (main):    PASS (hello-world, message-in-a-bottle)
+           ansible-survival-kit (treasure): PASS (apache playbook)
+           AAP org + Island Adventure:     PASS
+           AAP rhel host + SSH credential: PASS
+           Bastion SSH port:               PASS
+           Managed node web:               {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED (URL not published yet)' }}
+          ── M4 Explore the Environment ───────────────────────────────
+           CTFd admin login + all flags:   PASS
+           OCP console:                    PASS
+           Dev Spaces:                     PASS
+           Keycloak OIDC:                  PASS
+           aia-instructor toolkit files:   PASS
+           ISLAND_ACCESS.md valid:         PASS
+           challenges.yml (≥25 defs):      PASS ({{ _challenges_def.ctfd_challenges | length }} defined)
+           flags.yml Vault-encrypted:      PASS
+          ── Showroom ─────────────────────────────────────────────────
+           Stream endpoint:                PASS
+          ══════════════════════════════════════════════════════════════
+           Attended steps (manual): Dev Spaces workspace creation,
+           CTFd game play, AAP project/job creation, board reset,
+           challenge update, handout generation, pipeline discussion.
