@@ -170,7 +170,6 @@
       ansible.builtin.set_fact:
         _ctfd_admin_cookie: >-
           session={{ (_ctfd_admin_auth.cookies | default({})).session | default(_ctfd_admin_session) }}
-      no_log: true
 
     - name: "M4: Get CTFd CSRF token from settings page"
       ansible.builtin.uri:
@@ -181,7 +180,6 @@
         headers:
           Cookie: "{{ _ctfd_admin_cookie }}"
       register: _ctfd_settings_page
-      no_log: true
 
     - name: "M4: Extract CTFd CSRF token"
       ansible.builtin.set_fact:
@@ -189,7 +187,11 @@
           {{ _ctfd_settings_page.content
              | regex_search("csrfNonce['\"\s:]+([a-fA-F0-9]+)", '\1')
              | first }}
-      no_log: true
+
+    - name: "M4: Assert CSRF token was extracted"
+      ansible.builtin.assert:
+        that: _ctfd_csrf | length > 10
+        fail_msg: "CTFd CSRF token is missing — settings page may not be authenticated (token: '{{ _ctfd_csrf }}')"
 
     - name: "M4: Get all challenges (admin view)"
       ansible.builtin.uri:
@@ -199,6 +201,7 @@
         return_content: true
         headers:
           Cookie: "{{ _ctfd_admin_cookie }}"
+          CSRF-Token: "{{ _ctfd_csrf }}"
       register: _ctfd_challenges
 
     - name: "M4: Assert challenges response is a valid JSON success"
