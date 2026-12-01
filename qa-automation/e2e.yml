@@ -87,13 +87,14 @@
         return_content: true
       register: _ctfd_login_page
 
-    - name: "M3: Extract CTFd nonce from login page"
+    - name: "M3: Extract CTFd student nonce and initial session cookie"
       ansible.builtin.set_fact:
         _ctfd_nonce: >-
           {{ _ctfd_login_page.content
              | regex_search('name="nonce"[^>]+value="([^"]+)"', '\1')
              | first }}
-        _ctfd_student_session: "{{ _ctfd_login_page.cookies.session }}"
+        _ctfd_student_initial_cookie: >-
+          {{ (_ctfd_login_page.cookies | dict2items | first).key }}={{ (_ctfd_login_page.cookies | dict2items | first).value }}
 
     - name: "M3: Submit CTFd student credentials"
       ansible.builtin.uri:
@@ -108,7 +109,7 @@
         status_code: [302, 303]
         follow_redirects: none
         headers:
-          Cookie: "session={{ _ctfd_student_session }}"
+          Cookie: "{{ _ctfd_student_initial_cookie }}"
       register: _ctfd_student_auth
       no_log: true
 
@@ -129,18 +130,19 @@
         return_content: true
       register: _ctfd_admin_login_page
 
-    - name: "M4: Extract CTFd admin login nonce and session"
+    - name: "M4: Extract CTFd admin login nonce and initial session cookie"
       ansible.builtin.set_fact:
         _ctfd_admin_nonce: >-
           {{ _ctfd_admin_login_page.content
              | regex_search('name="nonce"[^>]+value="([^"]+)"', '\1')
              | first }}
-        _ctfd_admin_session: "{{ _ctfd_admin_login_page.cookies.session }}"
+        _ctfd_admin_initial_cookie: >-
+          {{ (_ctfd_admin_login_page.cookies | dict2items | first).key }}={{ (_ctfd_admin_login_page.cookies | dict2items | first).value }}
 
-    - name: "M4: Assert admin session cookie was captured"
+    - name: "M4: Assert admin initial cookie was captured"
       ansible.builtin.assert:
-        that: _ctfd_admin_session | length > 10
-        fail_msg: "CTFd admin session cookie is missing or empty (got: '{{ _ctfd_admin_session }}')"
+        that: _ctfd_admin_initial_cookie | length > 10
+        fail_msg: "CTFd admin initial session cookie is missing (got: '{{ _ctfd_admin_initial_cookie }}')"
 
     - name: "M4: Submit CTFd admin credentials"
       ansible.builtin.uri:
@@ -155,7 +157,7 @@
         status_code: [302, 303]
         follow_redirects: none
         headers:
-          Cookie: "session={{ _ctfd_admin_session }}"
+          Cookie: "{{ _ctfd_admin_initial_cookie }}"
       register: _ctfd_admin_auth
       no_log: true
 
@@ -166,17 +168,13 @@
           - "'/login' not in _ctfd_admin_auth.location"
         fail_msg: "CTFd admin login failed"
 
-    - name: "M4: Debug POST /login response cookies"
-      ansible.builtin.debug:
-        msg:
-          cookies_key: "{{ _ctfd_admin_auth.keys() | list }}"
-          cookies: "{{ _ctfd_admin_auth.cookies | default('NO_COOKIES_KEY') }}"
-          set_cookie: "{{ _ctfd_admin_auth.set_cookie | default('NO_SET_COOKIE_KEY') | truncate(300) }}"
-
-    - name: "M4: Resolve admin session cookie (302 redirect may not issue a new cookie)"
+    - name: "M4: Extract authenticated admin session from POST Set-Cookie"
       ansible.builtin.set_fact:
         _ctfd_admin_cookie: >-
-          session={{ (_ctfd_admin_auth.cookies | default({})).session | default(_ctfd_admin_session) }}
+          {{ _ctfd_admin_auth.set_cookie
+             | default(_ctfd_admin_initial_cookie + '; path=/')
+             | regex_search('^([^;]+)', '\1')
+             | first }}
 
     - name: "M4: Get CTFd CSRF token from settings page"
       ansible.builtin.uri:
