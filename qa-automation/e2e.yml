@@ -1,5 +1,254 @@
 ---
-# The Showroom runner invokes this file at /stream/qa/e2e. Everything stays in QA.
-# Health preflight supplies student-only inputs and rejects multi-student targets.
-- ansible.builtin.import_playbook: healthcheck.yml
-- ansible.builtin.import_playbook: student_e2e.yml
+# Showroom invokes this file at /stream/qa/e2e.
+# For local runs: ansible-playbook qa-automation/e2e.yml -e @.user_info.json
+#   or place vars in .user_info.json at the project root (auto-loaded when guid is unset).
+- name: "End-to-End Test — AWS Ansible Island Adventure"
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  pre_tasks:
+    - name: Look for the Showroom user-data mount
+      ansible.builtin.stat:
+        path: "{{ aia_healthcheck_user_data_file | default('/user_data/user_data.yml') }}"
+      register: _user_data_mount
+      when: guid is not defined
+
+    - name: Load student data from Showroom mount
+      ansible.builtin.include_vars:
+        file: "{{ aia_healthcheck_user_data_file | default('/user_data/user_data.yml') }}"
+      when:
+        - guid is not defined
+        - _user_data_mount.stat.exists | default(false)
+      no_log: true
+
+    - name: Look for local user_info JSON file
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../.user_info.json"
+      register: _local_user_info
+      when: guid is not defined
+
+    - name: Load student data from local user_info JSON
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../.user_info.json"
+      when:
+        - guid is not defined
+        - _local_user_info.stat.exists | default(false)
+      no_log: true
+
+    - name: Require a valid student GUID
+      ansible.builtin.assert:
+        that: guid is match('^[a-z0-9][a-z0-9-]*$')
+        fail_msg: >-
+          Missing or invalid student GUID. Supply via Showroom mount,
+          local .user_info.json, or -e guid=<guid>.
+
+    - name: Resolve apps domain and derive cluster URLs
+      ansible.builtin.set_fact:
+        _apps_domain: "{{ openshift_cluster_ingress_domain | default(apps_domain) }}"
+
+    - name: Set OCP API URL and Showroom URL
+      ansible.builtin.set_fact:
+        _ocp_api_url: "https://api.{{ _apps_domain | regex_replace('^apps\\.', '') }}:6443"
+        _showroom_url: "https://showroom-showroom-{{ guid }}.{{ _apps_domain }}"
+        _validate_certs: "{{ aia_validate_certs | default(false) | bool }}"
+
+  tasks:
+    # ── Post-provision status ──────────────────────────────────────────────────
+    - name: "E2E: Assert post-provision status is complete"
+      ansible.builtin.assert:
+        that: aia_post_provision_status == "complete"
+        fail_msg: "aia_post_provision_status is '{{ aia_post_provision_status }}', expected 'complete'"
+      when: aia_post_provision_status is defined
+
+    # ── OpenShift ──────────────────────────────────────────────────────────────
+    - name: "E2E: Verify OpenShift API health"
+      ansible.builtin.uri:
+        url: "{{ _ocp_api_url }}/healthz"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+
+    - name: "E2E: Verify OpenShift console is reachable"
+      ansible.builtin.uri:
+        url: "{{ openshift_console_url | default(ocp_console_url) }}"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: [200, 302, 403]
+        follow_redirects: safe
+
+    # ── Keycloak ───────────────────────────────────────────────────────────────
+    - name: "E2E: Verify Keycloak realm OIDC discovery"
+      ansible.builtin.uri:
+        url: "{{ keycloak_url }}/realms/{{ keycloak_realm | default('sso') }}/.well-known/openid-configuration"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+      register: _keycloak_discovery
+
+    - name: "E2E: Assert Keycloak issuer matches realm"
+      ansible.builtin.assert:
+        that: >-
+          _keycloak_discovery.json.issuer ==
+          keycloak_url ~ '/realms/' ~ (keycloak_realm | default('sso'))
+        fail_msg: "Keycloak issuer mismatch: {{ _keycloak_discovery.json.issuer }}"
+
+    # ── Gitea ──────────────────────────────────────────────────────────────────
+    - name: "E2E: Verify Gitea API version"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/version"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+
+    - name: "E2E: Verify instructor Gitea identity"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/user"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      register: _gitea_user
+      no_log: true
+
+    - name: "E2E: Assert Gitea login matches student identity"
+      ansible.builtin.assert:
+        that: _gitea_user.json.login == gitea_username
+        fail_msg: "Gitea authenticated user '{{ _gitea_user.json.login }}' does not match '{{ gitea_username }}'"
+
+    - name: "E2E: Verify instructor ansible-survival-kit repo"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ gitea_username }}/ansible-survival-kit"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: "E2E: Verify instructor aia-instructor repo"
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ gitea_username }}/aia-instructor"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: "E2E: Verify access guide is reachable"
+      ansible.builtin.uri:
+        url: "{{ aia_access_guide_url }}"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: [200, 302]
+        follow_redirects: safe
+        user: "{{ gitea_username }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+      no_log: true
+      when: aia_access_guide_url is defined
+
+    # ── CTFd ───────────────────────────────────────────────────────────────────
+    - name: "E2E: Verify CTFd instance is serving"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+        follow_redirects: safe
+
+    - name: "E2E: Verify CTFd challenges endpoint is accessible"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/api/v1/challenges"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: [200, 302, 403]
+        follow_redirects: safe
+
+    # ── AAP ────────────────────────────────────────────────────────────────────
+    - name: "E2E: Verify AAP gateway ping"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/gateway/v1/ping/"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: "E2E: Verify AAP controller ping"
+      ansible.builtin.uri:
+        url: "{{ aap_url }}/api/controller/v2/ping/"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: 200
+        user: "{{ aap_username }}"
+        password: "{{ aap_password }}"
+        force_basic_auth: true
+      register: _aap_controller
+      no_log: true
+
+    - name: "E2E: Assert AAP controller is healthy"
+      ansible.builtin.assert:
+        that: _aap_controller.json.ha is defined
+        fail_msg: "AAP controller ping did not return expected fields"
+
+    # ── Dev Spaces ─────────────────────────────────────────────────────────────
+    - name: "E2E: Verify Dev Spaces route"
+      ansible.builtin.uri:
+        url: "{{ devspaces_url }}"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: [200, 302, 403]
+        follow_redirects: safe
+
+    # ── Managed node web ───────────────────────────────────────────────────────
+    - name: "E2E: Verify managed node web endpoint"
+      ansible.builtin.uri:
+        url: "{{ managed_node_web_url }}"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: [200, 302, 403, 503]
+        follow_redirects: safe
+      when:
+        - managed_node_web_url is defined
+        - managed_node_web_url | trim | length > 0
+
+    # ── Bastion SSH ────────────────────────────────────────────────────────────
+    - name: "E2E: Verify bastion SSH port is open"
+      ansible.builtin.wait_for:
+        host: "{{ bastion_public_hostname }}"
+        port: "{{ bastion_ssh_port | int }}"
+        timeout: 10
+        state: started
+
+    # ── Showroom ───────────────────────────────────────────────────────────────
+    - name: "E2E: Verify Showroom is reachable"
+      ansible.builtin.uri:
+        url: "{{ _showroom_url }}"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: [200, 302, 403]
+        follow_redirects: safe
+
+    - name: "E2E: Verify Showroom e2e stream endpoint"
+      ansible.builtin.uri:
+        url: "{{ _showroom_url }}/stream/qa/e2e"
+        validate_certs: "{{ _validate_certs }}"
+        status_code: [200, 206]
+        follow_redirects: safe
+
+    # ── Summary ────────────────────────────────────────────────────────────────
+    - name: E2E test summary
+      ansible.builtin.debug:
+        msg: |
+          ══════════════════════════════════════════
+           End-to-End Test Results — guid: {{ guid }}
+          ══════════════════════════════════════════
+           Post-provision:        {{ aia_post_provision_status | default('N/A') | upper }}
+           OpenShift API:         PASS
+           OpenShift console:     PASS
+           Keycloak (OIDC):       PASS
+           Gitea login + repos:   PASS
+           CTFd instance:         PASS
+           CTFd challenges API:   PASS
+           AAP gateway:           PASS
+           AAP controller:        PASS ({{ _aap_controller.json.version | default('?') }})
+           Dev Spaces:            PASS
+           Managed node web:      {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED' }}
+           Bastion SSH:           PASS
+           Showroom:              PASS
+          ══════════════════════════════════════════
+           Expected challenges: {{ aia_event_challenge_count | default('25') }}
+           Showroom stream: {{ _showroom_url }}/stream/qa/e2e
