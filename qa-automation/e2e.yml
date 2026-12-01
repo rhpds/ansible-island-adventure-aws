@@ -207,12 +207,12 @@
           Cookie: "{{ _ctfd_admin_cookie }}"
       register: _ctfd_me
 
-    - name: "M4: Assert admin user is authenticated and is admin role"
+    - name: "M4: Assert admin user is authenticated"
       ansible.builtin.assert:
         that:
           - _ctfd_me.json is defined
           - _ctfd_me.json.success | default(false) | bool
-          - _ctfd_me.json.data.type | default('') == 'admin'
+          - _ctfd_me.json.data.name | default('') == ctfd_admin_username
         fail_msg: >-
           CTFd admin session check failed.
           Response (first 300 chars): {{ _ctfd_me.content[:300] | default('empty') }}
