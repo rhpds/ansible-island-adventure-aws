@@ -602,7 +602,4 @@
            Managed-node web:               {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED' }}
           ==============================================================
       ansible.builtin.debug:
-        msg: "{{ item }}"
-      loop: "{{ _summary.splitlines() | reject('equalto', '') | list }}"
-      loop_control:
-        label: ""
+        msg: "{{ _summary.splitlines() | reject('equalto', '') | list }}"
