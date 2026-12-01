@@ -193,6 +193,26 @@
         that: _ctfd_csrf | length > 10
         fail_msg: "CTFd CSRF token is missing — settings page may not be authenticated (token: '{{ _ctfd_csrf }}')"
 
+    - name: "M4: Verify admin session via /api/v1/users/me"
+      ansible.builtin.uri:
+        url: "{{ ctfd_url }}/api/v1/users/me"
+        validate_certs: "{{ _vc }}"
+        status_code: 200
+        return_content: true
+        headers:
+          Cookie: "{{ _ctfd_admin_cookie }}"
+      register: _ctfd_me
+
+    - name: "M4: Assert admin user is authenticated and is admin role"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_me.json is defined
+          - _ctfd_me.json.success | default(false) | bool
+          - _ctfd_me.json.data.type | default('') == 'admin'
+        fail_msg: >-
+          CTFd admin session check failed.
+          Response (first 300 chars): {{ _ctfd_me.content[:300] | default('empty') }}
+
     - name: "M4: Get all challenges (admin view)"
       ansible.builtin.uri:
         url: "{{ ctfd_url }}/api/v1/challenges?view=admin"
