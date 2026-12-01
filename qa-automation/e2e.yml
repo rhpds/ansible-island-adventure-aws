@@ -615,15 +615,15 @@
     - name: E2E learner journey summary
       vars:
         _summary: |
-          ══════════════════════════════════════════════════════════════
-           Ansible Island Adventure — E2E Summary — guid: {{ guid }}
-          ══════════════════════════════════════════════════════════════
+          ==============================================================
+           Ansible Island Adventure - E2E Summary - guid: {{ guid }}
+          ==============================================================
            Post-provision status:          {{ aia_post_provision_status | default('N/A') | upper }}
-          ── M3 Play the Game ─────────────────────────────────────────
+          -- M3 Play the Game -----------------------------------------
            CTFd student login:             PASS
            CTFd challenge count (>=25):    PASS ({{ _ctfd_challenge_count }} loaded)
            CTFd categories (all 6):        PASS
-           Warm Up "Write your name":      PASS
+           Warm Up - Write your name:      PASS
            Gitea student identity:         PASS
            ansible-survival-kit (main):    PASS (hello-world, message-in-a-bottle)
            ansible-survival-kit (treasure): PASS (apache playbook)
@@ -631,7 +631,7 @@
            AAP rhel host + SSH credential: PASS
            Bastion SSH port:               PASS
            Managed node web:               {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED' }}
-          ── M4 Explore the Environment ───────────────────────────────
+          -- M4 Explore the Environment --------------------------------
            CTFd admin login + all flags:   PASS
            OCP console:                    PASS
            Dev Spaces:                     PASS
@@ -640,9 +640,9 @@
            ISLAND_ACCESS.md valid:         PASS
            challenges.yml (>=25 defs):     PASS ({{ _challenges_def.ctfd_challenges | length }} defined)
            flags.yml Vault-encrypted:      PASS
-          ── Showroom ─────────────────────────────────────────────────
+          -- Showroom --------------------------------------------------
            Stream endpoint:                PASS
-          ══════════════════════════════════════════════════════════════
+          ==============================================================
            Attended steps (manual): Dev Spaces workspace creation,
            CTFd game play, AAP project/job creation, board reset,
            challenge update, handout generation, pipeline discussion.
