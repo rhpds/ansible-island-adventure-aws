@@ -194,10 +194,19 @@
         url: "{{ ctfd_url }}/api/v1/challenges?view=admin"
         validate_certs: "{{ _vc }}"
         status_code: 200
+        return_content: true
         headers:
           Cookie: "{{ _ctfd_admin_cookie }}"
-          CSRF-Token: "{{ _ctfd_csrf }}"
       register: _ctfd_challenges
+
+    - name: "M4: Assert challenges response is a valid JSON success"
+      ansible.builtin.assert:
+        that:
+          - _ctfd_challenges.json is defined
+          - _ctfd_challenges.json.success | default(false) | bool
+        fail_msg: >-
+          CTFd challenges API returned unexpected content (not JSON or success=false).
+          First 200 chars: {{ _ctfd_challenges.content[:200] | default('empty') }}
 
     - name: "M4: Extract challenge count, categories, and IDs from response"
       ansible.builtin.set_fact:
@@ -236,7 +245,6 @@
         status_code: 200
         headers:
           Cookie: "{{ _ctfd_admin_cookie }}"
-          CSRF-Token: "{{ _ctfd_csrf }}"
       register: _ctfd_flags_check
       loop: "{{ _ctfd_challenge_ids }}"
       loop_control:
