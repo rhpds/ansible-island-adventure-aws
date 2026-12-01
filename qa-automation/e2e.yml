@@ -613,15 +613,15 @@
     # ════════════════════════════════════════════════════════════════════════
 
     - name: E2E learner journey summary
-      ansible.builtin.debug:
-        msg: |
+      vars:
+        _summary: |
           ══════════════════════════════════════════════════════════════
            Ansible Island Adventure — E2E Summary — guid: {{ guid }}
           ══════════════════════════════════════════════════════════════
            Post-provision status:          {{ aia_post_provision_status | default('N/A') | upper }}
           ── M3 Play the Game ─────────────────────────────────────────
            CTFd student login:             PASS
-           CTFd challenge count (≥{{ aia_event_challenge_count | default(25) }}):  PASS ({{ _ctfd_challenges.json.data | length }} loaded)
+           CTFd challenge count (>=25):    PASS ({{ _ctfd_challenge_count }} loaded)
            CTFd categories (all 6):        PASS
            Warm Up "Write your name":      PASS
            Gitea student identity:         PASS
@@ -630,7 +630,7 @@
            AAP org + Island Adventure:     PASS
            AAP rhel host + SSH credential: PASS
            Bastion SSH port:               PASS
-           Managed node web:               {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED (URL not published yet)' }}
+           Managed node web:               {{ 'PASS' if managed_node_web_url is defined else 'SKIPPED' }}
           ── M4 Explore the Environment ───────────────────────────────
            CTFd admin login + all flags:   PASS
            OCP console:                    PASS
@@ -638,7 +638,7 @@
            Keycloak OIDC:                  PASS
            aia-instructor toolkit files:   PASS
            ISLAND_ACCESS.md valid:         PASS
-           challenges.yml (≥25 defs):      PASS ({{ _challenges_def.ctfd_challenges | length }} defined)
+           challenges.yml (>=25 defs):     PASS ({{ _challenges_def.ctfd_challenges | length }} defined)
            flags.yml Vault-encrypted:      PASS
           ── Showroom ─────────────────────────────────────────────────
            Stream endpoint:                PASS
@@ -646,3 +646,5 @@
            Attended steps (manual): Dev Spaces workspace creation,
            CTFd game play, AAP project/job creation, board reset,
            challenge update, handout generation, pipeline discussion.
+      ansible.builtin.debug:
+        msg: "{{ _summary.splitlines() | reject('equalto', '') | list }}"
