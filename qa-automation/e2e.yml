@@ -647,7 +647,4 @@
            CTFd game play, AAP project/job creation, board reset,
            challenge update, handout generation, pipeline discussion.
       ansible.builtin.debug:
-        msg: "{{ item }}"
-      loop: "{{ _summary.splitlines() | reject('equalto', '') | list }}"
-      loop_control:
-        label: ""
+        msg: "{{ _summary.splitlines() | reject('equalto', '') | list }}"
