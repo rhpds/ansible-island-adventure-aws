@@ -139,12 +139,17 @@
       failed_when: _ssh_check.rc != 0
       when: _sshpass.rc == 0
 
+    - name: "Health: Set expected AWS hostname"
+      ansible.builtin.set_fact:
+        _expected_host: "rhel.{{ guid }}.internal"
+      when: _sshpass.rc == 0
+
     - name: "Health: Assert AWS managed-node hostname matches student GUID"
       ansible.builtin.assert:
-        that: ("'rhel.' ~ guid ~ '.internal'") in _ssh_check.stdout
+        that: _expected_host in _ssh_check.stdout
         fail_msg: >-
-          SSH hostname '{{ _ssh_check.stdout.split('\n')[0] }}'
-          does not match 'rhel.{{ guid }}.internal'
+          SSH stdout does not contain '{{ _expected_host }}'.
+          Check that the managed node hostname is set correctly.
       when: _sshpass.rc == 0
 
     - name: "Health: Note that SSH identity check requires sshpass"
