@@ -92,19 +92,6 @@ Challenges are organized into difficulty tiers through their `category` and `val
 
 For advanced challenges, open `roles/ctfd/vars/challenges_advanced.yml`, which defines `ctfd_challenges_advanced`. These verifier-based challenges represent the highest difficulty tier and require participants to write and run real automation against the managed node.
 
-=== Review Advanced Challenges
-
-The `ctfd_challenges_advanced` section defines challenges that use a *verifier service* — a sidecar container that SSH-es into the managed node to validate that the participant's playbook actually achieved the desired state.
-
-Advanced challenges follow the same YAML structure but require participants to call a verification API endpoint after completing the task:
-
-[source,bash,subs="attributes"]
-----
-curl -X POST https://{verifier_url}/validate \
-  -H 'Content-Type: application/json' \
-  -d '{"token": "YOUR_TOKEN", "challenge": "deploy-file"}'
-----
-
 == Apply Changes Deliberately
 
 Choose between updating challenge content and resetting your personal board before a new session.
@@ -139,7 +126,6 @@ Running `deploy.yml` clears solves, submissions, awards, and purchased hints on 
 
 Module 4 deliberately reset your personal training board after the practice round. For a customer event, reset before participants begin the Warm Up lobby so their lobby submissions and profile setup are not interrupted. Use `update-challenges.yml` for content edits that retain progress; never reset a board during the lobby or timed play.
 
-== State Coordination and Artifact Handoff
 
 [cols="1,2,2",options="header"]
 |===
@@ -148,56 +134,34 @@ Module 4 deliberately reset your personal training board after the practice roun
 | `deploy.yml` | Prepare your board for a new session | Clears challenge progress; retains accounts, passwords, and settings
 |===
 
-=== Fresh Environment Workflow — Artifact Handoff
+== Getting CTF2
 
-This section describes the organizer's workflow for preparing a fresh facilitator-training environment. Complete it before learners arrive. The customer-facing event normally uses a shared CTFd board; this training layout gives each learner a personal board.
+The organizers have added additional challenges to those presented in this lab. The following steps are required to perform the extended event for customers:
 
-==== Step 1: Order from RHDP
+==== Step 1: Access CTF2
+. Ensure you have a GitHub account.
+. Give your account to the workshop organizers in order to be added to the https://github.com/redhatautomation/ctf2[private repo].
 
-. Open the https://catalog.demo.redhat.com[Red Hat Demo Platform catalog].
-. Order the *Ansible Island Adventure leaderboard* catalog item first. It provides the shared OpenShift cluster, AAP, Gitea, SSO, and Dev Spaces.
-. Configure the purpose and duration:
-** *Purpose* — Select the appropriate purpose (e.g., "Customer demo", "Partner workshop").
-** *Duration* — Set to cover your event plus preparation time (typically 8–24 hours).
-. Wait until the leaderboard is fully provisioned. Keep its administrator credentials private.
-. Order the *Ansible Island Adventure student* catalog item or a student workshop, using these five values from the leaderboard's service details: OpenShift API server URL, cluster ingress domain, cluster administrator password, Keycloak administrator username, and Keycloak administrator password.
-. Set the student workshop's user count to the number of training learners. Each student deployment creates a managed node and integrates that learner's accounts and CTFd instance with the shared services.
-. Wait for every student deployment to finish. Allow approximately 60 minutes for the shared environment plus time for student provisioning, and leave time for the checks below.
+==== Step 2: Provisioning
+. Order the RHDP https://catalog.demo.redhat.com/catalog/babylon-catalog-prod?item=babylon-catalog-prod/sandboxes-gpte.rosa.prod&utm_source=webapp&utm_medium=share-link[AWS with ROSA Open Environment].
 
-New leaderboard deployments configure two running Dev Spaces workspaces per instructor with separate persistent storage. Student deployments reuse that service.
+==== Step 3: Configure & Deploy
+. Create the credential files.
 
-==== Step 2: Receive Credentials
+After catalog item provisioning is finished, find each item's YAML tab and copy it. Create a `rosa.creds` file with the content from the ROSA open environment. It should resemble the following:
 
-. Once provisioning completes, open the service details page in RHDP.
-. You will receive:
-** *Personal OpenShift access* — use the console to copy your instructor `oc login` command
-** *Participant service accounts and lab password* — in the student service details
-** *Instructor vault password* — your provisioned lab password also unlocks your instructor repository's encrypted challenge answers
-. Before starting this lab, the organizer runs the event post-deploy playbook against the deployed students with the private event vault password. It validates the leaderboard's Dev Spaces policy, verifies the learners' repositories, loads the 25 base challenges and real flags, re-keys each instructor answer vault with that learner's provisioned lab password, creates their AAP inventory and Machine credential, and writes an `ISLAND_ACCESS.md` guide in each instructor repository. This content step is still separate from student CI provisioning.
-. Verify student and administrator CTFd logins, challenge availability, the rendered Showroom service links, and both Dev Spaces repository workspaces before distributing access.
-
-Instructors need only their personal OpenShift login and local vault password to run the toolkit. Keep the leaderboard administrator credentials with the organizer.
-
-==== Step 3: Customize and Deploy
-
-. Open your `aia-instructor` Gitea repository in Dev Spaces as in Module 4.
-. Modify `roles/ctfd/vars/challenges.yml` to tailor challenges for the customer audience.
-. If needed, edit `roles/ctfd/vars/flags.yml` to add or change flag values:
-+
-[source,bash]
 ----
-ansible-vault edit roles/ctfd/vars/flags.yml --vault-password-file .vault-password
+# rosa.creds
+apiVersion: poolboy.gpte.redhat.com/v1
+kind: ResourceClaim
+metadata:
+  annotations:
+    babylon.gpte.redhat.com/catalogDisplayName: babylon-catalog-prod
+    babylon.gpte.redhat.com/catalogItemDisplayName: AWS with ROSA Open Environment
+    ...
 ----
-+
-. Confirm `oc whoami` reports your instructor account. Before participants play, reset your personal board and apply the definitions:
-+
-[source,bash]
-----
-cd /projects/aia-instructor
-ansible-playbook deploy.yml
-----
-+
-The playbook retains the accounts and passwords provisioned by the student catalog item.
+
+. Run the deploy playbook.
 
 ==== Step 4: Generate and Distribute Handouts
 

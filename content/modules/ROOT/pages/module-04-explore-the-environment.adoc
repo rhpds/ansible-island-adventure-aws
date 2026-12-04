@@ -9,6 +9,14 @@ You have played as a participant in Module 3. Now switch to administering your o
 Each learner has a personal CTFd instance for this facilitator-training lab.
 Keep your player browser session available. Open a private browser window for CTFd administration and sign in there as `{ctfd_admin_username}` with your provisioned lab password.
 
+. Logged in as the `admin` user in CTFd, click on *Config* in the top menu.
+. In the left menu, under *Access* find *Pause* and click on it.
+. Check the box to *Pause CTF* and click *Update*.
+. Return to your browser window logged in as `lab-user` to see the notification that the competition is no longer active. 
+
+You will use this functionality as the facilitator when the time has run out.
+
+
 === Log into the OpenShift Console
 
 . Open the OpenShift Console: {ocp_console_url}
@@ -54,7 +62,7 @@ include::partial$service-access.adoc[]
 == Open the Instructor Workspace
 
 . Save your work in the `ansible-survival-kit` workspace from Module 3. In Gitea, open your *`aia-instructor`* repository under your own account. This second repository contains the event administration toolkit.
-. The lab supports *two running workspaces with separate persistent storage*. Keep the survival-kit workspace available while opening the instructor workspace. For an older environment that allows only one workspace or shares storage between workspaces, ask the organizer to update the policy; stop the survival-kit workspace before starting another one if necessary. Back up local changes before recreating older workspaces.
+. The lab supports *two running workspaces with separate persistent storage*. Keep the survival-kit workspace available while opening the instructor workspace. 
 . Click *Code → HTTPS* and copy the clone URL. Your URL has this form:
 +
 [source,text,subs="attributes"]

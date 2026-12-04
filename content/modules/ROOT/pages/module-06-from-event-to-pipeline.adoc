@@ -37,7 +37,8 @@ When pitching Ansible Island Adventure to customers and partners, emphasize:
 
 == Engagement Metrics and Analysis
 
-CTFd captures participant data that helps identify interest areas and skill levels. Use the score, solved challenges, hints, and observations you saved at the end of Module 3 for this training discussion. The controlled Module 4 reset cleared the original game progress; your current board contains only the later practice activity and content edits.
+Leverage the RedHat events team. Setup an official RedHat event with user registration. Use RainForest to track and check-in attendees. You can then compare
+participant data to that in CTFd and identify interest areas and skill levels. Use the score, solved challenges, hints, and observations you saved at the end of Module 3 for this training discussion. The controlled Module 4 reset cleared the original game progress; your current board contains only the later practice activity and content edits.
 
 For a customer event, collect the event's results before any reset and retain them for follow-up. The training lab's personal boards demonstrate the workflow; a shared customer board provides the multi-participant results discussed below.
 
@@ -130,17 +131,6 @@ Would you be open to a 30-minute follow-up to discuss [specific topic]?
 Best,
 [Your name]
 ----
-
-=== Access All Resources
-
-Confirm that you have access to everything needed for independent delivery:
-
-* [ ] Deployment repository (this repository)
-* [ ] Challenge definitions (`roles/ctfd/vars/challenges.yml` in the instructor toolkit)
-* [ ] Facilitation guide and handout templates
-* [ ] https://docs.google.com/presentation/d/1eSEEbCx2Sj1AGLmvDpY_rFY0hjAZnm91BW3KgpYRFec/edit?usp=sharing[Ansible Island Adventure slide deck] (Red Hat employees only; sign in with your Red Hat Google account)
-* [ ] RHDP catalog access for ordering environments
-* [ ] Your completed lab experience for confidence in facilitation
 
 == Open Q&A
 
