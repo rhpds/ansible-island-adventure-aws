@@ -32,7 +32,7 @@ When pitching Ansible Island Adventure to customers and partners, emphasize:
 | "Drive traffic to your booth with a live CTF competition. Participants compete for prizes while learning Ansible."
 
 | *Executive briefing add-on*
-| "After the business discussion, offer a 90-minute event with up to 45 minutes of scored hands-on challenges."
+| "After the business discussion, offer a 90-minute event with a Warm Up lobby and up to 45 minutes of timed hands-on challenges, starting when the game key is revealed."
 |===
 
 == Engagement Metrics and Analysis
@@ -40,6 +40,8 @@ When pitching Ansible Island Adventure to customers and partners, emphasize:
 CTFd captures participant data that helps identify interest areas and skill levels. Use the score, solved challenges, hints, and observations you saved at the end of Module 3 for this training discussion. The controlled Module 4 reset cleared the original game progress; your current board contains only the later practice activity and content edits.
 
 For a customer event, collect the event's results before any reset and retain them for follow-up. The training lab's personal boards demonstrate the workflow; a shared customer board provides the multi-participant results discussed below.
+
+Separate Warm Up lobby activity from timed play in your analysis. During the lobby, players work on exercises while facilitators and roamers validate every player or team is set up; the key reveal starts the game timer. CTFd totals can include lobby solves, so record the reveal time and use lobby observations to identify onboarding or access issues rather than treating them as timed-game performance.
 
 === Access the CTFd Admin Panel
 
@@ -77,7 +79,7 @@ Challenge completion patterns reveal participant interest areas:
 |===
 | Challenge Pattern | Likely Interest Area
 
-| Strong Warm Up + At the Beach completion
+| Strong Let's Get Started + At the Beach completion
 | Ansible fundamentals — good candidate for Ansible Getting Started training
 
 | Strong Treasure Hunt completion (projects, templates, credentials)
@@ -136,6 +138,7 @@ Confirm that you have access to everything needed for independent delivery:
 * [ ] Deployment repository (this repository)
 * [ ] Challenge definitions (`roles/ctfd/vars/challenges.yml` in the instructor toolkit)
 * [ ] Facilitation guide and handout templates
+* [ ] https://docs.google.com/presentation/d/1eSEEbCx2Sj1AGLmvDpY_rFY0hjAZnm91BW3KgpYRFec/edit?usp=sharing[Ansible Island Adventure slide deck] (Red Hat employees only; sign in with your Red Hat Google account)
 * [ ] RHDP catalog access for ordering environments
 * [ ] Your completed lab experience for confidence in facilitation
 

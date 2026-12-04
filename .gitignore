@@ -43,3 +43,6 @@ __pycache__/
 publishing-house/
 hooks/
 setup-claude-hooks.sh
+
+# macos bs
+.DS_Store

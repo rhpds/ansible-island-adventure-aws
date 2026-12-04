@@ -4,7 +4,9 @@
 
 == Timing and Participant Mode
 
-The facilitator starts the scoring clock once everyone is ready. All flag submissions, including Warm Up, belong inside that 35-minute window. Choose challenges that fit your experience; completing every exercise below is not required.
+Begin in the *Warm Up lobby*: work on the lobby exercises while facilitators and roamers validate every player or team has working logins, a workspace, and Ansible tools. You may submit lobby exercise flags before the game timer starts. Keep the unlock key hidden until everyone is ready.
+
+For this training round, allow approximately 5 minutes for the lobby, 35 minutes of timed play, and 5 minutes for debrief and saving results. Extend the lobby if setup needs more time. The facilitator reveals the "Unlock the island" key and starts the 35-minute timer immediately; key submission happens inside the timed round. Choose challenges that fit your experience; completing every exercise below is not required.
 
 Use your player account and the *Ansible Survival Kit* throughout this module. The environment, challenges, AAP inventory, and Machine credential have already been prepared by the organizer. 
 
@@ -66,15 +68,15 @@ ansible --version
 ansible-lint --version
 ansible-navigator --version
 ----
-. Confirm that the branch is `main` and the tools run successfully. Tell the facilitator if access or startup is blocked before scored play begins.
+. Confirm that the branch is `main` and the tools run successfully. Tell the facilitator if access or startup is blocked before timed play begins.
 
 Dev Spaces clones the repository for you. Run the CLI exercises below from `/projects/ansible-survival-kit`; you do not need another clone. The AAP Treasure Hunt project later uses the separate `treasurehunt` branch.
 
 The survival-kit workspace does not load the instructor toolkit's `.vault-password` file. Use each challenge's specified vault passphrase when prompted; the instructor vault password is not the password for every challenge.
 
-== Warm Up Challenges
+== Warm Up Lobby Exercises
 
-These challenges get everyone started and verify basic access.
+Work on these exercises while the facilitator and roamers confirm every player or team is set up. You may submit their flags during the lobby. The game timer remains stopped, and the facilitator keeps the unlock key hidden.
 
 === Write Your Name in the Sand
 
@@ -82,16 +84,6 @@ These challenges get everyone started and verify basic access.
 . Change your *User Name* to your real name (e.g., Jane Smith).
 . Change your *Email* to your real email address.
 . Return to the challenges page, open "Write your name in the sand," and submit the flag: `DONE`
-
-=== Unlock the Island
-
-The facilitator provides a key to unlock the remaining challenges.
-
-[NOTE]
-====
-For this training round, the session facilitator gives you the unlock key. Continue as a player; instructor answer-vault access is covered after the game in Module 4.
-When you facilitate a customer event, you will provide the key to participants to control the start of play.
-====
 
 === Ansible Docs and Collections
 
@@ -102,6 +94,20 @@ When you facilitate a customer event, you will provide the key to participants t
 [TIP]
 ====
 Hints are available for each challenge at a point cost. In a customer event, encourage participants to use hints rather than getting stuck — engagement is more important than perfect scores.
+====
+
+== Key Reveal: Start Timed Play
+
+Tell a facilitator or roamer when your player or team has working access to CTFd, Gitea, Dev Spaces, and AAP and the Ansible tools run successfully. Continue the lobby exercises while they check the rest of the room.
+
+=== Unlock the Island
+
+Once every player or team is ready, the facilitator reveals the key and starts the 35-minute game timer. Submit the key to "Unlock the island" in CTFd to unlock the remaining challenges. The timer is already running while players submit the key.
+
+[NOTE]
+====
+For this training round, the session facilitator gives you the unlock key. Continue as a player; instructor answer-vault access is covered after the game in Module 4.
+When you facilitate a customer event, use the same lobby readiness checks and key reveal to start its 30–45-minute timed round.
 ====
 
 == Let's Get Started Challenges
@@ -271,18 +277,19 @@ The https://l3acon.github.io/ansible-quest/[Ansible Quest] is an interactive vid
 
 == Debrief and Discussion
 
-When the facilitator ends the 35-minute scored window, stop submitting flags. Use the final five minutes to save your results and reflect from a *facilitator's perspective*.
+When the facilitator ends the 35-minute timed round, stop submitting flags. Use the final five minutes to save your results and reflect from a *facilitator's perspective*.
 
-Record your final score, solved challenges or categories, hints used, and any access or challenge blockers. You can save a screenshot of your CTFd score or challenge view; keep credentials and tokens out of screenshots. Keep these notes for Modules 4 and 6: the next module deliberately clears your personal board's game progress.
+Record your final score, solved challenges or categories, hints used, and any access or challenge blockers. Note which solves came from the lobby and which came after the key reveal; CTFd may include both in the total score. You can save a screenshot of your CTFd score or challenge view; keep credentials and tokens out of screenshots. Keep these notes for Modules 4 and 6: the next module deliberately clears your personal board's game progress.
 
 * *Which challenges resonated most?* — At the Beach and Treasure Hunt provide the deepest hands-on learning.
 * *Where did participants struggle?* — Common blockers include Gitea clone URLs, vault password confusion, and credential configuration in AAP.
-* *How does audience composition affect pacing?* — Technical audiences blaze through Warm Up; non-technical audiences need more roamer support during At the Beach.
+* *How does audience composition affect pacing?* — Lobby exercises give facilitators and roamers time to get every player or team ready before the key reveal. Some audiences need more lobby support or more help during At the Beach.
 * *What would you customize for your customers?* — Module 5 covers how to modify challenge content.
 
 == Key Takeaways
 
 * Playing through the event as a participant is essential for effective facilitation — you must know the challenges firsthand.
+* Warm Up is the setup lobby; the game timer starts only when the facilitator reveals the unlock key after every player or team is ready.
 * Use your `ansible-survival-kit` Gitea clone in Dev Spaces for CLI challenges; return to `aia-instructor` for event administration.
 * The challenge progression moves from basic Ansible awareness through CLI proficiency to controller orchestration, covering a wide skill spectrum.
 * The scoring and hint system balances challenge difficulty with accessibility, keeping all skill levels engaged.

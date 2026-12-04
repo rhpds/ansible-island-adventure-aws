@@ -3,6 +3,8 @@
 
 In this module we explore challenge editing, applying a content update, and verifying progress preservation. The organizer provisioning workflow later in this module is reference material; catalog ordering and post-deploy preparation take place before learners arrive, outside the training clock.
 
+When customizing Warm Up, preserve its role as the setup lobby: players work on those exercises while facilitators and roamers check every player or team is ready. Keep the unlock-key gate for the remaining game; revealing that key starts the game timer after the lobby.
+
 == Modify Challenge Content
 
 Challenge definitions live in YAML variable files.
@@ -135,7 +137,7 @@ This workflow matches challenges by name and retains their IDs and solves. Uncha
 Running `deploy.yml` clears solves, submissions, awards, and purchased hints on your personal board. It preserves accounts, passwords, settings, branding, and challenge IDs while applying the challenge definitions.
 ====
 
-Module 4 deliberately reset your personal training board after the practice round. For a customer event, reset before participants begin. Use `update-challenges.yml` for content edits that retain progress; never reset a board during an active competition.
+Module 4 deliberately reset your personal training board after the practice round. For a customer event, reset before participants begin the Warm Up lobby so their lobby submissions and profile setup are not interrupted. Use `update-challenges.yml` for content edits that retain progress; never reset a board during the lobby or timed play.
 
 == State Coordination and Artifact Handoff
 

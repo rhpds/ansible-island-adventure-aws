@@ -22,7 +22,7 @@ By the end of this lab you will be able to:
 
 This lab takes approximately *2 hours* to complete:
 
-This is the facilitator-training duration. A customer-facing event is shorter: *1–1.5 hours*, including *30–45 minutes of challenges with a strict 45-minute limit*, followed by optional additional networking and debrief.
+This is the facilitator-training duration. A customer-facing event is shorter: *1–1.5 hours*, including a Warm Up lobby and *30–45 minutes of timed play with a strict 45-minute limit*, followed by optional additional networking and debrief. Players work on Warm Up exercises while facilitators and roamers confirm every player or team is ready; the game timer starts only when the unlock key is revealed.
 
 [cols="1,3,1",options="header"]
 |===
@@ -30,13 +30,13 @@ This is the facilitator-training duration. A customer-facing event is shorter: *
 
 | 1 | Welcome to the Island | 5 min
 | 2 | Prerequisites and Logistics | 5 min
-| 3 | Play the Game | 40 min
+| 3 | Play the Game | 45 min
 | 4 | Explore the Environment | 10 min
 | 5 | Customize and Extend | 45 min
 | 6 | From Event to Pipeline | 10 min
 |===
 
-Module 3 includes 5 minutes of participant access and workspace setup, 35 minutes of scored play including Warm Up, and 5 minutes of debrief and saving results. 
+Module 3 includes approximately 5 minutes of participant access and Warm Up lobby exercises, 35 minutes of timed play starting with the key reveal, and 5 minutes of debrief and saving results. Allow more lobby time if needed to make every player or team ready before revealing the key.
 
 Module 4 then introduces the instructor workspace, playbook setup, and a controlled reset of your individual CTDd instance. 
 

@@ -18,7 +18,7 @@ You are now ready to independently deliver Ansible Island Adventure events:
 
 . *Prepare through RHDP* — Order the leaderboard and linked student environments from the https://catalog.demo.redhat.com[Red Hat Demo Platform], then complete organizer post-deploy and readiness checks before the event
 . *Customize* — Tailor challenges for your customer's industry or technical maturity
-. *Facilitate* — Run the event using the pacing and staffing guidance from Module 2
+. *Facilitate* — Let players work on Warm Up lobby exercises while facilitators and roamers validate every player or team is set up, then reveal the unlock key and start the game timer; use the pacing and staffing guidance from Module 2
 . *Follow up* — Use engagement metrics from CTFd to drive qualified pipeline
 
 == Resources

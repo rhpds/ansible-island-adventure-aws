@@ -157,13 +157,15 @@ If discovery fails, check `oc whoami` and refresh your personal login token; con
 === Observe What Changed
 
 . Refresh your player CTFd window. Compare your score and solves with the results saved in Module 3: progress has been cleared and the challenges are available again.
-. Confirm your accounts and profile changes remain. If you renamed your player account during the game, use that updated name or email when signing in again; its lab password is unchanged.
+. Confirm your accounts and profile changes remain. If you renamed your player account during the Warm Up lobby, use that updated name or email when signing in again; its lab password is unchanged.
 . Check your survival-kit files and any AAP resources you created. They remain available. If you deployed Apache during gameplay, its web page also remains available: the board reset does not undo that automation.
 . As the player, complete *Write Your Name in the Sand* again and submit `DONE`. Keep this single solve for Module 5, where you will verify that a content update preserves it. Save your earlier gameplay notes separately for Module 6.
 
 == Preparing a Customer Event
 
 Allow adequate provisioning lead time, verify service access and challenge content, then distribute participant handouts. Normally participants share the customer event's CTFd board; the separate boards in this training lab let learners practice customization independently.
+
+Complete any board reset before opening the Warm Up lobby. During the lobby, players work on the Warm Up exercises while facilitators and roamers validate every player or team has working access and tools. Keep the unlock key hidden until everyone is ready, then reveal it and start the game timer together.
 
 == Key Takeaways
 
