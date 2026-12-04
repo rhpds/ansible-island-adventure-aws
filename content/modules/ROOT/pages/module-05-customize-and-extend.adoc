@@ -138,14 +138,14 @@ Module 4 deliberately reset your personal training board after the practice roun
 
 The organizers have added additional challenges to those presented in this lab. The following steps are required to perform the extended event for customers:
 
-==== Step 1: Access CTF2
+=== Step 1: Access CTF2
 . Ensure you have a GitHub account.
 . Give your account to the workshop organizers in order to be added to the https://github.com/redhatautomation/ctf2[private repo].
 
-==== Step 2: Provisioning
+=== Step 2: Provisioning
 . Order the RHDP https://catalog.demo.redhat.com/catalog/babylon-catalog-prod?item=babylon-catalog-prod/sandboxes-gpte.rosa.prod&utm_source=webapp&utm_medium=share-link[AWS with ROSA Open Environment].
 
-==== Step 3: Configure & Deploy
+=== Step 3: Configure & Deploy
 . Create the credential files.
 
 After catalog item provisioning is finished, find each item's YAML tab and copy it. Create a `rosa.creds` file with the content from the ROSA open environment. It should resemble the following:
@@ -163,7 +163,7 @@ metadata:
 
 . Run the deploy playbook.
 
-==== Step 4: Generate and Distribute Handouts
+=== Step 4: Generate and Distribute Handouts
 
 . Run `ansible-playbook generate-handouts.yml` from your instructor repository.
 . Open `handouts/generated/access.md` for service URLs and existing training usernames. Print from Markdown preview or distribute it privately; no PDF tools are required.
